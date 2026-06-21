@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import { MIME_TYPES } from "../constants/mime.js";
 import { extractionService, type UploadedFile } from "../services/extraction/extractor.js";
 import { listStrategies } from "../services/extraction/strategy-registry.js";
 import { listSamples, readSample } from "../services/samples.service.js";
@@ -14,9 +15,6 @@ const optionsSchema = z.object({
     .transform((value) => value === true || value === "true")
     .default(false),
 });
-
-const PDF_MIME = "application/pdf";
-const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export const router = Router();
 
@@ -40,7 +38,7 @@ router.get("/samples/:name", async (req, res, next) => {
   try {
     const buffer = await readSample(req.params.name);
     const ext = req.params.name.toLowerCase().split(".").pop();
-    res.setHeader("Content-Type", ext === "docx" ? DOCX_MIME : PDF_MIME);
+    res.setHeader("Content-Type", ext === "docx" ? MIME_TYPES.docx : MIME_TYPES.pdf);
     res.setHeader("Content-Disposition", `inline; filename="${req.params.name}"`);
     res.send(buffer);
   } catch {
@@ -81,7 +79,7 @@ async function handleSampleExtract(
     const file: UploadedFile = {
       buffer,
       originalName: name,
-      mimeType: ext === "docx" ? DOCX_MIME : PDF_MIME,
+      mimeType: ext === "docx" ? MIME_TYPES.docx : MIME_TYPES.pdf,
     };
     res.json(await extractionService.extract(file, options));
   } catch (error) {

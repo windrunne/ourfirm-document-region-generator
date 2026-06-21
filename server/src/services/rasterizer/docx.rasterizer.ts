@@ -2,7 +2,8 @@ import { createCanvas, loadImage, type Canvas, type SKRSContext2D } from "@napi-
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { parse, HTMLElement } from "node-html-parser";
-import type { RasterDocument, RasterPage } from "../../types.js";
+import { DOCX_LAYOUT, RASTER_MAX_PAGES } from "../../constants/rasterization.js";
+import type { EmbeddedImage, RasterDocument, RasterPage } from "../../types.js";
 import { errors } from "../../utils/errors.js";
 import type { DocumentRasterizer, RasterizeOptions } from "./types.js";
 
@@ -11,11 +12,13 @@ type Block =
   | { kind: "image"; data: Buffer }
   | { kind: "space"; height: number };
 
-const PAGE_WIDTH = 794;
-const PAGE_HEIGHT = 1123;
-const MARGIN = 70;
-const BODY_SIZE = 15;
-const HEADING_SIZES: Record<string, number> = { h1: 30, h2: 24, h3: 20, h4: 17, h5: 15, h6: 14 };
+const {
+  pageWidth: PAGE_WIDTH,
+  pageHeight: PAGE_HEIGHT,
+  margin: MARGIN,
+  bodyFontSize: BODY_SIZE,
+  headingSizes: HEADING_SIZES,
+} = DOCX_LAYOUT;
 
 export class DocxRasterizer implements DocumentRasterizer {
   async rasterize(buffer: Buffer, options: RasterizeOptions): Promise<RasterDocument> {
@@ -40,8 +43,13 @@ export class DocxRasterizer implements DocumentRasterizer {
     const footerText = await extractFooterText(buffer);
 
     try {
-      const pages = await paintPages(blocks, options.scale, options.maxPages ?? 30, footerText);
-      return { pages, source: "docx" };
+      const { pages, embeddedImages } = await paintPages(
+        blocks,
+        options.scale,
+        options.maxPages ?? RASTER_MAX_PAGES,
+        footerText,
+      );
+      return { pages, source: "docx", embeddedImages };
     } catch (error) {
       throw errors.renderFailed(`Failed to render the DOCX content. (${describe(error)})`);
     }
@@ -70,7 +78,7 @@ async function extractBlocks(html: string): Promise<Block[]> {
         await pushImagesWithin(child, blocks);
         const text = collapse(child.text);
         if (text) {
-          blocks.push({ kind: "space", height: 10 });
+          blocks.push({ kind: "space", height: DOCX_LAYOUT.headingSpaceBefore });
           blocks.push({ kind: "text", text, size: HEADING_SIZES[tag], bold: true, center: false });
         }
         continue;
@@ -87,7 +95,7 @@ async function extractBlocks(html: string): Promise<Block[]> {
             center: false,
           });
         }
-        blocks.push({ kind: "space", height: 6 });
+        blocks.push({ kind: "space", height: DOCX_LAYOUT.paragraphSpaceAfter });
         continue;
       }
       if (tag === "li") {
@@ -155,12 +163,13 @@ async function paintPages(
   scale: number,
   maxPages: number,
   footerText: string,
-): Promise<RasterPage[]> {
+): Promise<{ pages: RasterPage[]; embeddedImages: EmbeddedImage[] }> {
   const width = Math.round(PAGE_WIDTH * scale);
   const height = Math.round(PAGE_HEIGHT * scale);
   const margin = Math.round(MARGIN * scale);
   const contentWidth = width - margin * 2;
   const pages: RasterPage[] = [];
+  const embeddedImages: EmbeddedImage[] = [];
 
   let canvas = createCanvas(width, height);
   let ctx = startPage(canvas, width, height);
@@ -171,6 +180,18 @@ async function paintPages(
     canvas = createCanvas(width, height);
     ctx = startPage(canvas, width, height);
     cursorY = margin;
+  };
+
+  const recordImage = (drawWidth: number, drawHeight: number, top: number) => {
+    embeddedImages.push({
+      pageIndex: pages.length,
+      box: {
+        x: margin / width,
+        y: top / height,
+        width: drawWidth / width,
+        height: drawHeight / height,
+      },
+    });
   };
 
   for (const block of blocks) {
@@ -186,24 +207,26 @@ async function paintPages(
       if (drawn.overflow && cursorY > margin) {
         newPage();
         const retry = await drawImage(ctx, block.data, margin, cursorY, contentWidth, scale);
-        cursorY += retry.height + 10 * scale;
+        recordImage(retry.width, retry.height, cursorY);
+        cursorY += retry.height + DOCX_LAYOUT.imageGap * scale;
       } else {
-        cursorY += drawn.height + 10 * scale;
+        recordImage(drawn.width, drawn.height, cursorY);
+        cursorY += drawn.height + DOCX_LAYOUT.imageGap * scale;
       }
       if (cursorY > height - margin) newPage();
       continue;
     }
 
     const fontSize = block.size * scale;
-    const lineHeight = fontSize * 1.45;
+    const lineHeight = fontSize * DOCX_LAYOUT.lineHeightRatio;
     ctx.font = `${block.bold ? "bold " : ""}${fontSize}px sans-serif`;
-    ctx.fillStyle = "#111111";
+    ctx.fillStyle = DOCX_LAYOUT.textColor;
     const lines = wrapText(ctx, block.text, contentWidth);
     for (const line of lines) {
       if (cursorY + lineHeight > height - margin) {
         newPage();
         ctx.font = `${block.bold ? "bold " : ""}${fontSize}px sans-serif`;
-        ctx.fillStyle = "#111111";
+        ctx.fillStyle = DOCX_LAYOUT.textColor;
       }
       const x = block.center ? (width - ctx.measureText(line).width) / 2 : margin;
       ctx.fillText(line, x, cursorY + fontSize);
@@ -215,7 +238,7 @@ async function paintPages(
     drawFooter(ctx, footerText, width, height, margin, scale);
   }
   pages.push(finishPage(canvas, pages.length, width, height));
-  return pages;
+  return { pages, embeddedImages };
 }
 
 function drawFooter(
@@ -226,11 +249,11 @@ function drawFooter(
   margin: number,
   scale: number,
 ): void {
-  const fontSize = 9 * scale;
+  const fontSize = DOCX_LAYOUT.footerFontSize * scale;
   ctx.font = `${fontSize}px sans-serif`;
-  ctx.fillStyle = "#888888";
+  ctx.fillStyle = DOCX_LAYOUT.footerColor;
   const y = height - margin * 0.5;
-  ctx.strokeStyle = "#dddddd";
+  ctx.strokeStyle = DOCX_LAYOUT.footerRuleColor;
   ctx.lineWidth = Math.max(1, scale * 0.6);
   ctx.beginPath();
   ctx.moveTo(margin, y - fontSize * 1.6);
@@ -242,7 +265,7 @@ function drawFooter(
 
 function startPage(canvas: Canvas, width: number, height: number): SKRSContext2D {
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = DOCX_LAYOUT.pageBackground;
   ctx.fillRect(0, 0, width, height);
   ctx.textBaseline = "alphabetic";
   return ctx;
@@ -264,7 +287,7 @@ async function drawImage(
   y: number,
   maxWidth: number,
   scale: number,
-): Promise<{ height: number; overflow: boolean }> {
+): Promise<{ width: number; height: number; overflow: boolean }> {
   const image = await loadImage(data);
   const naturalWidth = image.width;
   const naturalHeight = image.height;
@@ -275,7 +298,7 @@ async function drawImage(
   if (!overflow) {
     ctx.drawImage(image, x, y, drawWidth, drawHeight);
   }
-  return { height: drawHeight, overflow };
+  return { width: drawWidth, height: drawHeight, overflow };
 }
 
 function wrapText(ctx: SKRSContext2D, text: string, maxWidth: number): string[] {

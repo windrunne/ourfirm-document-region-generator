@@ -1,4 +1,11 @@
 import sharp from "sharp";
+import {
+  FLATTEN_BACKGROUND,
+  GRAY_FIELD_MAX_WIDTH,
+  JPEG_QUALITY,
+  PNG_COMPRESSION_LEVEL,
+  REGION_FIELD_MAX_WIDTH,
+} from "../../constants/image.js";
 import type { ImageFormat, NormRect, RegionImage } from "../../types.js";
 import { toPixelRect } from "../extraction/geometry.js";
 
@@ -8,7 +15,7 @@ export interface GrayField {
   height: number;
 }
 
-export async function toGrayField(png: Buffer, maxWidth = 700): Promise<GrayField> {
+export async function toGrayField(png: Buffer, maxWidth = GRAY_FIELD_MAX_WIDTH): Promise<GrayField> {
   const base = sharp(png).greyscale();
   const meta = await base.metadata();
   const scale = meta.width && meta.width > maxWidth ? maxWidth / meta.width : 1;
@@ -22,7 +29,7 @@ export async function regionGrayField(
   rect: NormRect,
   pageWidth: number,
   pageHeight: number,
-  maxWidth = 600,
+  maxWidth = REGION_FIELD_MAX_WIDTH,
 ): Promise<GrayField> {
   const px = toPixelRect(rect, pageWidth, pageHeight);
   const base = sharp(png).extract(px).greyscale();
@@ -64,11 +71,11 @@ export async function cropRegion(
   format: ImageFormat,
 ): Promise<RegionImage> {
   const px = toPixelRect(rect, pageWidth, pageHeight);
-  const extracted = sharp(png).extract(px).flatten({ background: "#ffffff" });
+  const extracted = sharp(png).extract(px).flatten({ background: FLATTEN_BACKGROUND });
   const encoded =
     format === "jpeg"
-      ? extracted.jpeg({ quality: 92 })
-      : extracted.png({ compressionLevel: 9 });
+      ? extracted.jpeg({ quality: JPEG_QUALITY })
+      : extracted.png({ compressionLevel: PNG_COMPRESSION_LEVEL });
   const buffer = await encoded.toBuffer();
   const meta = await sharp(buffer).metadata();
   return {
@@ -88,7 +95,7 @@ export async function makePreview(
   const meta = await sharp(png).metadata();
   const needsResize = (meta.width ?? 0) > maxWidth;
   const pipeline = needsResize ? sharp(png).resize({ width: maxWidth }) : sharp(png);
-  const buffer = await pipeline.png({ compressionLevel: 9 }).toBuffer();
+  const buffer = await pipeline.png({ compressionLevel: PNG_COMPRESSION_LEVEL }).toBuffer();
   const outMeta = await sharp(buffer).metadata();
   return {
     pageNumber,

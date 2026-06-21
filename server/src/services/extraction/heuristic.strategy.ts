@@ -1,9 +1,20 @@
-import { config } from "../../config.js";
-import type { LocatedRegion, NormRect, RasterDocument, RasterPage } from "../../types.js";
+import {
+  CONFIDENCE,
+  CONTENT_THRESHOLD,
+  INK_THRESHOLD,
+  MIN_CONTENT_RATIO,
+  MIN_INK_RATIO,
+  REGION_BANDS,
+  REGION_PADDING,
+} from "../../constants/extraction.js";
+import { GRAY_FIELD_MAX_WIDTH, REGION_FIELD_MAX_WIDTH } from "../../constants/image.js";
+import type { EmbeddedImage, LocatedRegion, NormRect, RasterDocument, RasterPage } from "../../types.js";
 import { bandRect, offsetRectWithinBand, padRect } from "./geometry.js";
 import { contentBoundingBox, detectSignature } from "./ink-detection.js";
 import { inkRatio, regionGrayField } from "../image/image.utils.js";
 import type { LocatorContext, RegionLocator } from "./strategy.js";
+
+const EMBEDDED_IMAGE_MIN_AREA = 0.0008;
 
 export class HeuristicLocator implements RegionLocator {
   readonly name = "heuristic" as const;
@@ -16,9 +27,9 @@ export class HeuristicLocator implements RegionLocator {
     const first = doc.pages[0];
     const last = doc.pages[doc.pages.length - 1];
     return [
-      await this.locateBandRegion("letterhead", first, config.regions.letterheadBand),
-      await this.locateBandRegion("footer", last, config.regions.footerBand),
-      await this.locateSignature(last),
+      await this.locateBandRegion("letterhead", first, REGION_BANDS.letterhead),
+      await this.locateBandRegion("footer", last, REGION_BANDS.footer),
+      await this.locateSignature(last, doc.embeddedImages ?? []),
     ];
   }
 
@@ -28,10 +39,10 @@ export class HeuristicLocator implements RegionLocator {
     band: { top: number; bottom: number },
   ): Promise<LocatedRegion> {
     const bandBox = bandRect(band.top, band.bottom);
-    const field = await regionGrayField(page.png, bandBox, page.width, page.height, 700);
-    const ratio = inkRatio(field, config.contentThreshold);
+    const field = await regionGrayField(page.png, bandBox, page.width, page.height, GRAY_FIELD_MAX_WIDTH);
+    const ratio = inkRatio(field, CONTENT_THRESHOLD);
 
-    if (ratio < config.minContentRatio) {
+    if (ratio < MIN_CONTENT_RATIO) {
       return {
         type,
         pageIndex: page.index,
@@ -42,9 +53,9 @@ export class HeuristicLocator implements RegionLocator {
       };
     }
 
-    const local = contentBoundingBox(field, config.contentThreshold);
+    const local = contentBoundingBox(field, CONTENT_THRESHOLD);
     const box = local
-      ? padRect(offsetRectWithinBand(local, bandBox), 0.01)
+      ? padRect(offsetRectWithinBand(local, bandBox), REGION_PADDING.band)
       : bandBox;
 
     return {
@@ -52,16 +63,32 @@ export class HeuristicLocator implements RegionLocator {
       pageIndex: page.index,
       box,
       detected: true,
-      confidence: clamp(0.4 + ratio * 6),
+      confidence: clamp(CONFIDENCE.bandBase + ratio * CONFIDENCE.bandRatioWeight),
     };
   }
 
-  private async locateSignature(page: RasterPage): Promise<LocatedRegion> {
-    const band = bandRect(config.regions.signatureBand.top, config.regions.signatureBand.bottom);
-    const field = await regionGrayField(page.png, band, page.width, page.height, 600);
+  private async locateSignature(
+    page: RasterPage,
+    embeddedImages: EmbeddedImage[],
+  ): Promise<LocatedRegion> {
+    const band = REGION_BANDS.signature;
+    const imageHint = pickSignatureImage(embeddedImages, page.index, band);
+    if (imageHint) {
+      return {
+        type: "signature",
+        pageIndex: page.index,
+        box: padRect(imageHint.box, REGION_PADDING.embeddedImage),
+        detected: true,
+        confidence: CONFIDENCE.embeddedImage,
+        note: "Located from an embedded image in the signature area.",
+      };
+    }
+
+    const bandBox = bandRect(band.top, band.bottom);
+    const field = await regionGrayField(page.png, bandBox, page.width, page.height, REGION_FIELD_MAX_WIDTH);
     const detection = detectSignature(field, {
-      inkThreshold: config.inkThreshold,
-      minInkRatio: config.minInkRatio,
+      inkThreshold: INK_THRESHOLD,
+      minInkRatio: MIN_INK_RATIO,
     });
 
     if (!detection.found || !detection.box) {
@@ -75,7 +102,7 @@ export class HeuristicLocator implements RegionLocator {
       };
     }
 
-    const box: NormRect = padRect(offsetRectWithinBand(detection.box, band), 0.012);
+    const box: NormRect = padRect(offsetRectWithinBand(detection.box, bandBox), REGION_PADDING.signature);
     return {
       type: "signature",
       pageIndex: page.index,
@@ -84,6 +111,21 @@ export class HeuristicLocator implements RegionLocator {
       confidence: detection.confidence,
     };
   }
+}
+
+function pickSignatureImage(
+  images: EmbeddedImage[],
+  pageIndex: number,
+  band: { top: number; bottom: number },
+): EmbeddedImage | null {
+  const candidates = images.filter((image) => {
+    if (image.pageIndex !== pageIndex) return false;
+    const centerY = image.box.y + image.box.height / 2;
+    const area = image.box.width * image.box.height;
+    return centerY >= band.top && centerY <= band.bottom && area >= EMBEDDED_IMAGE_MIN_AREA;
+  });
+  if (candidates.length === 0) return null;
+  return candidates.sort((a, b) => b.box.y - a.box.y)[0];
 }
 
 function clamp(value: number): number {

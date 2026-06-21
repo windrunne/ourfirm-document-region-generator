@@ -18,9 +18,15 @@ export interface RasterPage {
   png: Buffer;
 }
 
+export interface EmbeddedImage {
+  pageIndex: number;
+  box: NormRect;
+}
+
 export interface RasterDocument {
   pages: RasterPage[];
   source: SourceKind;
+  embeddedImages?: EmbeddedImage[];
 }
 
 export type SourceKind = "pdf" | "docx";

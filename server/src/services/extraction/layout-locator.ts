@@ -1,4 +1,11 @@
-import { config } from "../../config.js";
+import {
+  CLOSING_SALUTATION,
+  CONFIDENCE,
+  MIN_CONFIDENCE,
+  REGION_BANDS,
+  REGION_PADDING,
+  SIGNATURE_ANCHOR,
+} from "../../constants/extraction.js";
 import type { LocatedRegion, NormRect } from "../../types.js";
 import { clampUnit, normalizeRect } from "./geometry.js";
 
@@ -14,9 +21,6 @@ export interface PageWords {
   isLast: boolean;
   words: WordBox[];
 }
-
-const CLOSING_PATTERN =
-  /\b(sincerely|regards|faithfully|truly|cordially|respectfully|warmly|thanks|thank you)\b/i;
 
 export function unionRect(boxes: NormRect[]): NormRect | null {
   if (boxes.length === 0) return null;
@@ -42,7 +46,7 @@ export function locateLetterhead(first: PageWords | undefined): LocatedRegion {
   if (!first || first.words.length === 0) {
     return missing("letterhead", pageIndex, "No text recognised in the top band of the first page.");
   }
-  const band = config.regions.letterheadBand.bottom;
+  const band = REGION_BANDS.letterhead.bottom;
   const inBand = first.words.filter((word) => centerY(word.box) <= band);
   const box = unionRect(inBand.map((word) => word.box));
   if (!box) {
@@ -62,7 +66,7 @@ export function locateFooter(last: PageWords | undefined): LocatedRegion {
   if (!last || last.words.length === 0) {
     return missing("footer", pageIndex, "No text recognised in the bottom band of the last page.");
   }
-  const band = config.regions.footerBand.top;
+  const band = REGION_BANDS.footer.top;
   const inBand = last.words.filter((word) => centerY(word.box) >= band);
   const box = unionRect(inBand.map((word) => word.box));
   if (!box) {
@@ -82,8 +86,8 @@ export function locateSignature(last: PageWords | undefined): LocatedRegion {
   if (!last || last.words.length === 0) {
     return missing("signature", pageIndex, "No text available to anchor a signature region.");
   }
-  const closing = last.words.find((word) => CLOSING_PATTERN.test(word.text));
-  const footerTop = config.regions.footerBand.top;
+  const closing = last.words.find((word) => CLOSING_SALUTATION.test(word.text));
+  const footerTop = REGION_BANDS.footer.top;
 
   if (!closing) {
     return missing(
@@ -93,19 +97,19 @@ export function locateSignature(last: PageWords | undefined): LocatedRegion {
     );
   }
 
-  const top = clampUnit(closing.box.y + closing.box.height + 0.005);
-  const bottom = clampUnit(Math.min(footerTop - 0.01, top + 0.14));
+  const top = clampUnit(closing.box.y + closing.box.height + SIGNATURE_ANCHOR.topGap);
+  const bottom = clampUnit(Math.min(footerTop - SIGNATURE_ANCHOR.footerGap, top + SIGNATURE_ANCHOR.maxHeight));
   if (bottom <= top) {
     return missing("signature", pageIndex, "Closing salutation is too close to the footer to extract a signature.");
   }
-  const left = clampUnit(closing.box.x - 0.01);
+  const left = clampUnit(closing.box.x - SIGNATURE_ANCHOR.leftInset);
   const box: NormRect = normalizeRect({
     x: left,
     y: top,
-    width: Math.min(0.55, 1 - left),
+    width: Math.min(SIGNATURE_ANCHOR.maxWidth, 1 - left),
     height: bottom - top,
   });
-  return { type: "signature", pageIndex, box, detected: true, confidence: 0.5 };
+  return { type: "signature", pageIndex, box, detected: true, confidence: CONFIDENCE.layoutSignature };
 }
 
 export function locateFromWords(first: PageWords | undefined, last: PageWords | undefined): LocatedRegion[] {
@@ -115,15 +119,16 @@ export function locateFromWords(first: PageWords | undefined, last: PageWords | 
 function averageConfidence(words: WordBox[]): number {
   if (words.length === 0) return 0;
   const sum = words.reduce((acc, word) => acc + word.confidence, 0);
-  return Math.max(0.3, Math.min(1, sum / words.length));
+  return Math.max(MIN_CONFIDENCE, Math.min(1, sum / words.length));
 }
 
 function padded(box: NormRect): NormRect {
+  const pad = REGION_PADDING.word;
   return normalizeRect({
-    x: box.x - 0.012,
-    y: box.y - 0.012,
-    width: box.width + 0.024,
-    height: box.height + 0.024,
+    x: box.x - pad,
+    y: box.y - pad,
+    width: box.width + pad * 2,
+    height: box.height + pad * 2,
   });
 }
 

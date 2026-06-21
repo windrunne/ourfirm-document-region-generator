@@ -1,9 +1,8 @@
 import * as mupdf from "mupdf";
+import { RASTER_MAX_PAGES } from "../../constants/rasterization.js";
 import type { RasterDocument, RasterPage } from "../../types.js";
 import { errors } from "../../utils/errors.js";
 import type { DocumentRasterizer, RasterizeOptions } from "./types.js";
-
-const MAX_PAGES_DEFAULT = 30;
 
 export class PdfRasterizer implements DocumentRasterizer {
   async rasterize(buffer: Buffer, options: RasterizeOptions): Promise<RasterDocument> {
@@ -27,7 +26,7 @@ export class PdfRasterizer implements DocumentRasterizer {
       throw errors.corruptDocument("The PDF does not contain any pages.");
     }
 
-    const limit = Math.min(total, options.maxPages ?? MAX_PAGES_DEFAULT);
+    const limit = Math.min(total, options.maxPages ?? RASTER_MAX_PAGES);
     const matrix = mupdf.Matrix.scale(options.scale, options.scale);
     const pages: RasterPage[] = [];
 

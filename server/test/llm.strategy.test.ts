@@ -1,13 +1,16 @@
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { config } from "../src/config.js";
 import { LlmLocator, type LlmClient } from "../src/services/extraction/llm.strategy.js";
 import type { RasterDocument } from "../src/types.js";
 
-function fakeDoc(): RasterDocument {
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-    "base64",
-  );
-  return { source: "pdf", pages: [{ index: 0, width: 100, height: 140, png }] };
+async function fakeDoc(): Promise<RasterDocument> {
+  const png = await sharp({
+    create: { width: 200, height: 280, channels: 3, background: "#ffffff" },
+  })
+    .png()
+    .toBuffer();
+  return { source: "pdf", pages: [{ index: 0, width: 200, height: 280, png }] };
 }
 
 function client(payload: unknown): LlmClient {
@@ -16,8 +19,13 @@ function client(payload: unknown): LlmClient {
 
 describe("LlmLocator", () => {
   it("is unavailable without a configured client", () => {
-    const locator = new LlmLocator(undefined);
-    expect(locator.isAvailable().ok).toBe(false);
+    const original = config.openAi.apiKey;
+    (config.openAi as { apiKey: string }).apiKey = "";
+    try {
+      expect(new LlmLocator(undefined).isAvailable().ok).toBe(false);
+    } finally {
+      (config.openAi as { apiKey: string }).apiKey = original;
+    }
   });
 
   it("maps a well-formed response into located regions", async () => {
@@ -28,7 +36,7 @@ describe("LlmLocator", () => {
         signature: { present: false, note: "no signature" },
       }),
     );
-    const regions = await locator.locate(fakeDoc(), { useOcr: false });
+    const regions = await locator.locate(await fakeDoc(), { useOcr: false });
     const byType = Object.fromEntries(regions.map((r) => [r.type, r]));
     expect(byType.letterhead.detected).toBe(true);
     expect(byType.letterhead.box?.width).toBeCloseTo(0.8, 1);
@@ -39,7 +47,7 @@ describe("LlmLocator", () => {
 
   it("falls back to not-detected when the model returns invalid JSON", async () => {
     const locator = new LlmLocator({ complete: async () => "not json at all" });
-    const regions = await locator.locate(fakeDoc(), { useOcr: false });
+    const regions = await locator.locate(await fakeDoc(), { useOcr: false });
     expect(regions.every((region) => !region.detected)).toBe(true);
   });
 
@@ -51,7 +59,7 @@ describe("LlmLocator", () => {
         signature: { present: false },
       }),
     );
-    const regions = await locator.locate(fakeDoc(), { useOcr: false });
+    const regions = await locator.locate(await fakeDoc(), { useOcr: false });
     expect(regions.find((r) => r.type === "letterhead")?.detected).toBe(false);
   });
 });

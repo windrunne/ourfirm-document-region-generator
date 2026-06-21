@@ -1,12 +1,12 @@
 import sharp from "sharp";
 import { config } from "../../config.js";
+import { CONFIDENCE } from "../../constants/extraction.js";
+import { VISION } from "../../constants/strategy.js";
 import type { LocatedRegion, RasterDocument, RasterPage } from "../../types.js";
 import { errors } from "../../utils/errors.js";
 import { logger } from "../../utils/logger.js";
 import { locateFromWords, type PageWords, type WordBox } from "./layout-locator.js";
 import type { LocatorContext, RegionLocator } from "./strategy.js";
-
-const SEND_WIDTH = 1000;
 
 interface OcrSpaceWord {
   WordText: string;
@@ -41,14 +41,14 @@ export class VisionLocator implements RegionLocator {
   }
 
   private async recognize(page: RasterPage, isFirst: boolean, isLast: boolean): Promise<PageWords> {
-    const resized = sharp(page.png).resize({ width: SEND_WIDTH, withoutEnlargement: true });
-    const { data, info } = await resized.jpeg({ quality: 80 }).toBuffer({ resolveWithObject: true });
+    const resized = sharp(page.png).resize({ width: VISION.sendWidth, withoutEnlargement: true });
+    const { data, info } = await resized.jpeg({ quality: VISION.jpegQuality }).toBuffer({ resolveWithObject: true });
     const base64 = `data:image/jpeg;base64,${data.toString("base64")}`;
 
     const body = new URLSearchParams();
     body.set("base64Image", base64);
     body.set("isOverlayRequired", "true");
-    body.set("OCREngine", "2");
+    body.set("OCREngine", VISION.ocrEngine);
     body.set("scale", "true");
 
     let response: Response;
@@ -88,7 +88,7 @@ function parseWords(json: OcrSpaceResponse, width: number, height: number): Word
       if (!word.WordText?.trim()) continue;
       words.push({
         text: word.WordText.trim(),
-        confidence: 0.8,
+        confidence: CONFIDENCE.visionWord,
         box: {
           x: word.Left / width,
           y: word.Top / height,

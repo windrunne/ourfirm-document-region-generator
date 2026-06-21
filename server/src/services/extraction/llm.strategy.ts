@@ -2,14 +2,15 @@ import OpenAI from "openai";
 import sharp from "sharp";
 import { z } from "zod";
 import { config } from "../../config.js";
+import { CONFIDENCE } from "../../constants/extraction.js";
+import { LLM } from "../../constants/strategy.js";
 import type { LocatedRegion, NormRect, RasterDocument, RasterPage, RegionType } from "../../types.js";
 import { errors } from "../../utils/errors.js";
 import { logger } from "../../utils/logger.js";
 import { normalizeRect } from "./geometry.js";
-import { missingRegion } from "./strategy.js";
+import { HeuristicLocator } from "./heuristic.strategy.js";
+import { missingRegion, REGION_TYPES } from "./strategy.js";
 import type { LocatorContext, RegionLocator } from "./strategy.js";
-
-const SEND_WIDTH = 1100;
 
 const boxSchema = z.object({
   present: z.boolean(),
@@ -79,7 +80,7 @@ export class LlmLocator implements RegionLocator {
     };
   }
 
-  async locate(doc: RasterDocument, _ctx: LocatorContext): Promise<LocatedRegion[]> {
+  async locate(doc: RasterDocument, ctx: LocatorContext): Promise<LocatedRegion[]> {
     if (!this.client) {
       throw errors.strategyUnavailable("OpenAI API key not configured.");
     }
@@ -102,25 +103,56 @@ export class LlmLocator implements RegionLocator {
     const parsed = safeParse(raw);
     if (!parsed) {
       logger.warn("llm.locate parse failure", { raw: raw.slice(0, 200) });
-      return [
-        missingRegion("letterhead", first.index, "LLM returned an unparseable response."),
-        missingRegion("footer", last.index, "LLM returned an unparseable response."),
-        missingRegion("signature", last.index, "LLM returned an unparseable response."),
-      ];
     }
 
-    return [
-      toRegion("letterhead", parsed.letterhead, first.index),
-      toRegion("footer", parsed.footer, last.index),
-      toRegion("signature", parsed.signature, last.index),
-    ];
+    const grounded = await new HeuristicLocator().locate(doc, ctx);
+    const byType = new Map(grounded.map((region) => [region.type, region]));
+    const pageFor = (type: RegionType) => (type === "letterhead" ? first.index : last.index);
+
+    return REGION_TYPES.map((type) => {
+      const answer = parsed ? parsed[type] : undefined;
+      const present = parsed ? answer!.present : Boolean(byType.get(type)?.detected);
+      if (!present) {
+        return missingRegion(type, pageFor(type), answer?.note ?? `The model reported no ${type}.`);
+      }
+
+      const geometry = byType.get(type);
+      if (geometry?.detected && geometry.box) {
+        return {
+          type,
+          pageIndex: geometry.pageIndex,
+          box: geometry.box,
+          detected: true,
+          confidence: CONFIDENCE.llmGrounded,
+          note: "Confirmed by the model and located from document geometry.",
+        };
+      }
+
+      const hint = answerBox(answer);
+      if (hint) {
+        return {
+          type,
+          pageIndex: pageFor(type),
+          box: hint,
+          detected: true,
+          confidence: CONFIDENCE.llmApproximate,
+          note: "Approximate region reported by the model.",
+        };
+      }
+
+      return missingRegion(
+        type,
+        pageFor(type),
+        "The model reported this region but it could not be located precisely.",
+      );
+    });
   }
 }
 
 async function encode(page: RasterPage): Promise<string> {
   const buffer = await sharp(page.png)
-    .resize({ width: SEND_WIDTH, withoutEnlargement: true })
-    .jpeg({ quality: 82 })
+    .resize({ width: LLM.sendWidth, withoutEnlargement: true })
+    .jpeg({ quality: LLM.jpegQuality })
     .toBuffer();
   return `data:image/jpeg;base64,${buffer.toString("base64")}`;
 }
@@ -141,14 +173,9 @@ function extractJson(raw: string): string {
   return start >= 0 && end > start ? raw.slice(start, end + 1) : raw;
 }
 
-function toRegion(type: RegionType, answer: RegionAnswer, pageIndex: number): LocatedRegion {
-  if (!answer.present || !answer.box) {
-    return missingRegion(type, pageIndex, answer.note ?? `LLM reported no ${type}.`);
-  }
+function answerBox(answer: RegionAnswer | undefined): NormRect | null {
+  if (!answer?.present || !answer.box) return null;
   const [x, y, width, height] = answer.box;
-  const box: NormRect = normalizeRect({ x, y, width, height });
-  if (box.width <= 0 || box.height <= 0) {
-    return missingRegion(type, pageIndex, `LLM returned an invalid ${type} box.`);
-  }
-  return { type, pageIndex, box, detected: true, confidence: 0.7, note: answer.note };
+  const box = normalizeRect({ x, y, width, height });
+  return box.width > 0 && box.height > 0 ? box : null;
 }

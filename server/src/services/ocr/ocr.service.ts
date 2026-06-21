@@ -1,5 +1,6 @@
 import { createWorker, type Worker } from "tesseract.js";
 import sharp from "sharp";
+import { OCR_MIN_TEXT_LENGTH } from "../../constants/strategy.js";
 import type { RasterPage } from "../../types.js";
 import type { PageWords, WordBox } from "../extraction/layout-locator.js";
 import { logger } from "../../utils/logger.js";
@@ -61,7 +62,7 @@ export async function recognizePage(page: RasterPage): Promise<PageText> {
 }
 
 export async function pageHasTextLayer(text: string): Promise<boolean> {
-  return text.replace(/\s+/g, "").length > 12;
+  return text.replace(/\s+/g, "").length > OCR_MIN_TEXT_LENGTH;
 }
 
 export function toPageWords(pageText: PageText, isFirst: boolean, isLast: boolean): PageWords {

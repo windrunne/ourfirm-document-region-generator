@@ -1,3 +1,11 @@
+import {
+  INK_DETECTION,
+  INK_THRESHOLD,
+  MIN_CONFIDENCE,
+  MIN_INK_RATIO,
+  SIGNATURE_SCORING,
+  TOP_BLOCK_MIN_GAP_FRACTION,
+} from "../../constants/extraction.js";
 import type { NormRect } from "../../types.js";
 import type { GrayField } from "../image/image.utils.js";
 
@@ -24,10 +32,10 @@ export interface InkDetectionParams {
 }
 
 const DEFAULTS: InkDetectionParams = {
-  inkThreshold: 128,
-  minInkRatio: 0.0006,
-  dilationRadius: 6,
-  ruleLineWidthRatio: 0.9,
+  inkThreshold: INK_THRESHOLD,
+  minInkRatio: MIN_INK_RATIO,
+  dilationRadius: INK_DETECTION.dilationRadius,
+  ruleLineWidthRatio: INK_DETECTION.ruleLineWidthRatio,
 };
 
 export function binarize(field: GrayField, threshold: number): Uint8Array {
@@ -133,15 +141,78 @@ export function scoreComponent(
   const aspect = boxWidth / Math.max(1, boxHeight);
   const verticalCenter = (component.minY + component.maxY) / 2 / height;
 
-  if (component.pixels < 12) return 0;
-  if (widthRatio > params.ruleLineWidthRatio && boxHeight < height * 0.04) return 0;
+  const s = SIGNATURE_SCORING;
+  if (component.pixels < INK_DETECTION.minComponentPixels) return 0;
+  if (widthRatio > params.ruleLineWidthRatio && boxHeight < height * INK_DETECTION.ruleLineHeightRatio) {
+    return 0;
+  }
 
-  let score = component.pixels;
-  score *= 0.6 + verticalCenter * 0.8;
-  if (aspect >= 1.4 && aspect <= 12) score *= 1.4;
-  if (fill > 0.02 && fill < 0.45) score *= 1.3;
-  if (widthRatio > 0.97) score *= 0.4;
+  let score = component.pixels * (s.widthWeightBase + widthRatio);
+  score *= s.verticalBase - verticalCenter * s.verticalBias;
+  if (aspect >= s.aspectMin && aspect <= s.aspectMax) score *= s.aspectBonus;
+  if (fill > s.fillMin && fill < s.fillMax) score *= s.fillBonus;
+  if (widthRatio > s.fullWidthRatio) score *= s.fullWidthPenalty;
   return score;
+}
+
+export function topContentBlock(
+  field: GrayField,
+  threshold: number,
+  minGapFraction = TOP_BLOCK_MIN_GAP_FRACTION,
+): NormRect | null {
+  const { width, height } = field;
+  const minInkPerRow = Math.max(1, Math.round(width * 0.004));
+  const rowHasInk: boolean[] = new Array(height).fill(false);
+  for (let y = 0; y < height; y += 1) {
+    let count = 0;
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (field.data[row + x] < threshold) count += 1;
+    }
+    rowHasInk[y] = count >= minInkPerRow;
+  }
+
+  let firstRow = -1;
+  for (let y = 0; y < height; y += 1) {
+    if (rowHasInk[y]) {
+      firstRow = y;
+      break;
+    }
+  }
+  if (firstRow < 0) return null;
+
+  const minGap = Math.max(3, Math.round(height * minGapFraction));
+  let lastRow = firstRow;
+  let blank = 0;
+  for (let y = firstRow; y < height; y += 1) {
+    if (rowHasInk[y]) {
+      lastRow = y;
+      blank = 0;
+    } else {
+      blank += 1;
+      if (blank >= minGap) break;
+    }
+  }
+
+  let minX = width;
+  let maxX = -1;
+  for (let y = firstRow; y <= lastRow; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (field.data[row + x] < threshold) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+  if (maxX < 0) return null;
+
+  return {
+    x: minX / width,
+    y: firstRow / height,
+    width: (maxX - minX + 1) / width,
+    height: (lastRow - firstRow + 1) / height,
+  };
 }
 
 export function contentBoundingBox(field: GrayField, threshold: number): NormRect | null {
@@ -202,7 +273,7 @@ export function detectSignature(
     return { found: false, box: null, inkRatio, confidence: 0 };
   }
 
-  const pad = Math.round(settings.dilationRadius * 0.5);
+  const pad = Math.round(settings.dilationRadius * SIGNATURE_SCORING.boxPadRatio);
   const minX = Math.max(0, best.minX - pad);
   const minY = Math.max(0, best.minY - pad);
   const maxX = Math.min(width - 1, best.maxX + pad);
@@ -215,8 +286,8 @@ export function detectSignature(
     height: (maxY - minY + 1) / height,
   };
 
-  const confidence = clamp01(bestScore / (width * height * 0.02));
-  return { found: true, box, inkRatio, confidence: Math.max(0.3, confidence) };
+  const confidence = clamp01(bestScore / (width * height * SIGNATURE_SCORING.confidenceDivisor));
+  return { found: true, box, inkRatio, confidence: Math.max(MIN_CONFIDENCE, confidence) };
 }
 
 function clamp01(value: number): number {

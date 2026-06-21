@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { config } from "../../config.js";
+import { PREVIEW_PAGE_LIMIT } from "../../constants/extraction.js";
 import type {
   ExtractionOptions,
   ExtractionResult,
   LocatedRegion,
+  NormRect,
   PreviewImage,
   RasterDocument,
   RegionResult,
@@ -16,10 +18,10 @@ import { recognizePage, toPageWords } from "../ocr/ocr.service.js";
 import { resolveSource } from "../rasterizer/index.js";
 import { HeuristicLocator } from "./heuristic.strategy.js";
 import { locateFromWords } from "./layout-locator.js";
+import { refineRegionBox } from "./refine.js";
 import { REGION_TYPES } from "./strategy.js";
 import { getLocator } from "./strategy-registry.js";
 
-const PREVIEW_PAGE_LIMIT = 8;
 
 export interface UploadedFile {
   buffer: Buffer;
@@ -158,19 +160,34 @@ export class ExtractionService {
       }
 
       const page = doc.pages[region.pageIndex] ?? doc.pages[doc.pages.length - 1];
-      const image = await cropRegion(page.png, region.box, page.width, page.height, options.format);
+      const refinedBox = await this.refine(page.png, region.box, page.width, page.height, type);
+      const image = await cropRegion(page.png, refinedBox, page.width, page.height, options.format);
       results.push({
         type,
         detected: true,
         pageIndex: region.pageIndex,
         pageNumber: region.pageIndex + 1,
         confidence: Number(region.confidence.toFixed(2)),
-        box: region.box,
+        box: refinedBox,
         note: region.note,
         image,
       });
     }
     return results;
+  }
+
+  private async refine(
+    png: Buffer,
+    box: NormRect,
+    pageWidth: number,
+    pageHeight: number,
+    type: RegionResult["type"],
+  ): Promise<NormRect> {
+    try {
+      return await refineRegionBox(png, box, pageWidth, pageHeight, type);
+    } catch {
+      return box;
+    }
   }
 
   private async buildPreviews(doc: RasterDocument): Promise<PreviewImage[]> {

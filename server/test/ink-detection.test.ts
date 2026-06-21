@@ -5,6 +5,7 @@ import {
   contentBoundingBox,
   detectSignature,
   dilate,
+  topContentBlock,
 } from "../src/services/extraction/ink-detection.js";
 import type { GrayField } from "../src/services/image/image.utils.js";
 
@@ -65,6 +66,22 @@ describe("contentBoundingBox", () => {
     expect(box).not.toBeNull();
     expect(box!.x).toBeCloseTo(0.2, 1);
     expect(box!.y).toBeCloseTo(0.3, 1);
+  });
+});
+
+describe("topContentBlock", () => {
+  it("returns only the top block when a wide whitespace gap follows it", () => {
+    const field = blankField(200, 400);
+    withRect(field, 20, 10, 180, 60);
+    withRect(field, 20, 300, 180, 340);
+    const block = topContentBlock(field, 128, 0.1);
+    expect(block).not.toBeNull();
+    expect(block!.y).toBeCloseTo(10 / 400, 1);
+    expect(block!.height).toBeLessThan(0.3);
+  });
+
+  it("returns null for a blank field", () => {
+    expect(topContentBlock(blankField(50, 50), 128)).toBeNull();
   });
 });
 

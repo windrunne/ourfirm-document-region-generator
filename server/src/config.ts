@@ -1,5 +1,12 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import path from "node:path";
+
+for (const candidate of [
+  path.resolve(process.cwd(), ".env"),
+  path.resolve(process.cwd(), "..", ".env"),
+]) {
+  dotenv.config({ path: candidate });
+}
 
 function num(value: string | undefined, fallback: number): number {
   const parsed = value ? Number(value) : NaN;
@@ -22,15 +29,6 @@ export const config = {
     apiKey: process.env.OCR_SPACE_API_KEY ?? "helloworld",
     endpoint: process.env.OCR_SPACE_ENDPOINT ?? "https://api.ocr.space/parse/image",
   },
-  regions: {
-    letterheadBand: { top: 0, bottom: 0.22 },
-    footerBand: { top: 0.88, bottom: 1 },
-    signatureBand: { top: 0.4, bottom: 0.95 },
-  },
-  inkThreshold: 128,
-  contentThreshold: 225,
-  minContentRatio: 0.002,
-  minInkRatio: 0.0006,
 } as const;
 
 export type AppConfig = typeof config;

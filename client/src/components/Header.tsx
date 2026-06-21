@@ -13,14 +13,6 @@ export function Header() {
             <p className="text-xs text-ink-500">Signature · Letterhead · Footer — as downloadable images</p>
           </div>
         </div>
-        <a
-          href="https://github.com"
-          target="_blank"
-          rel="noreferrer"
-          className="btn-secondary hidden sm:inline-flex"
-        >
-          Source
-        </a>
       </div>
     </header>
   );

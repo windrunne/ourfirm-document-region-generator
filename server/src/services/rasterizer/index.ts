@@ -1,11 +1,9 @@
+import { MIME_TYPES } from "../../constants/mime.js";
 import { errors } from "../../utils/errors.js";
 import { DocxRasterizer } from "./docx.rasterizer.js";
 import { PdfRasterizer } from "./pdf.rasterizer.js";
 import type { DocumentRasterizer } from "./types.js";
 import type { SourceKind } from "../../types.js";
-
-const PDF_MIME = "application/pdf";
-const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const pdfRasterizer = new PdfRasterizer();
 const docxRasterizer = new DocxRasterizer();
@@ -18,13 +16,13 @@ export interface ResolvedSource {
 export function resolveSource(fileName: string, mimeType: string): ResolvedSource {
   const ext = fileName.toLowerCase().split(".").pop() ?? "";
 
-  if (mimeType === PDF_MIME || ext === "pdf") {
+  if (mimeType === MIME_TYPES.pdf || ext === "pdf") {
     return { kind: "pdf", rasterizer: pdfRasterizer };
   }
-  if (mimeType === DOCX_MIME || ext === "docx") {
+  if (mimeType === MIME_TYPES.docx || ext === "docx") {
     return { kind: "docx", rasterizer: docxRasterizer };
   }
-  if (ext === "doc" || mimeType === "application/msword") {
+  if (ext === "doc" || mimeType === MIME_TYPES.doc) {
     throw errors.unsupportedFile(
       "Legacy .doc files are not supported. Please convert to .docx or PDF and try again.",
     );

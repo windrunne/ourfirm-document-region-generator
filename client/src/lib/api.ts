@@ -26,7 +26,7 @@ async function parseError(response: Response): Promise<never> {
       message = body.error.message ?? message;
     }
   } catch {
-    // keep defaults
+    console.error(await response.text());
   }
   throw new ApiRequestError(code, message);
 }
