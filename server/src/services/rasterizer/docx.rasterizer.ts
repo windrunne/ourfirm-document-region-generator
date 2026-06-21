@@ -1,6 +1,7 @@
 import { createCanvas, loadImage, type SKRSContext2D } from "@napi-rs/canvas";
+import JSZip from "jszip";
 import mammoth from "mammoth";
-import { parse, type HTMLElement } from "node-html-parser";
+import { parse, HTMLElement } from "node-html-parser";
 import type { RasterDocument, RasterPage } from "../../types.js";
 import { errors } from "../../utils/errors.js";
 import type { DocumentRasterizer, RasterizeOptions } from "./types.js";
@@ -36,8 +37,10 @@ export class DocxRasterizer implements DocumentRasterizer {
       throw errors.corruptDocument("The DOCX file did not contain any renderable content.");
     }
 
+    const footerText = await extractFooterText(buffer);
+
     try {
-      const pages = await paintPages(blocks, options.scale, options.maxPages ?? 30);
+      const pages = await paintPages(blocks, options.scale, options.maxPages ?? 30, footerText);
       return { pages, source: "docx" };
     } catch (error) {
       throw errors.renderFailed(`Failed to render the DOCX content. (${describe(error)})`);
@@ -130,7 +133,29 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-async function paintPages(blocks: Block[], scale: number, maxPages: number): Promise<RasterPage[]> {
+async function extractFooterText(buffer: Buffer): Promise<string> {
+  try {
+    const zip = await JSZip.loadAsync(buffer);
+    const footerFiles = Object.keys(zip.files).filter((name) => /word\/footer\d*\.xml$/i.test(name));
+    const parts: string[] = [];
+    for (const name of footerFiles) {
+      const xml = await zip.files[name].async("string");
+      const matches = xml.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) ?? [];
+      const text = matches.map((m) => m.replace(/<[^>]+>/g, "")).join("");
+      if (text.trim()) parts.push(collapse(text));
+    }
+    return parts.join("   ").trim();
+  } catch {
+    return "";
+  }
+}
+
+async function paintPages(
+  blocks: Block[],
+  scale: number,
+  maxPages: number,
+  footerText: string,
+): Promise<RasterPage[]> {
   const width = Math.round(PAGE_WIDTH * scale);
   const height = Math.round(PAGE_HEIGHT * scale);
   const margin = Math.round(MARGIN * scale);
@@ -186,8 +211,33 @@ async function paintPages(blocks: Block[], scale: number, maxPages: number): Pro
     }
   }
 
+  if (footerText) {
+    drawFooter(ctx, footerText, width, height, margin, scale);
+  }
   pages.push(finishPage(canvas, pages.length, width, height));
   return pages;
+}
+
+function drawFooter(
+  ctx: SKRSContext2D,
+  text: string,
+  width: number,
+  height: number,
+  margin: number,
+  scale: number,
+): void {
+  const fontSize = 9 * scale;
+  ctx.font = `${fontSize}px sans-serif`;
+  ctx.fillStyle = "#888888";
+  const y = height - margin * 0.5;
+  ctx.strokeStyle = "#dddddd";
+  ctx.lineWidth = Math.max(1, scale * 0.6);
+  ctx.beginPath();
+  ctx.moveTo(margin, y - fontSize * 1.6);
+  ctx.lineTo(width - margin, y - fontSize * 1.6);
+  ctx.stroke();
+  const textWidth = ctx.measureText(text).width;
+  ctx.fillText(text, Math.max(margin, (width - textWidth) / 2), y);
 }
 
 function startPage(canvas: ReturnType<typeof createCanvas>, width: number, height: number): SKRSContext2D {
