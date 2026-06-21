@@ -1,4 +1,5 @@
 import "dotenv/config";
+import path from "node:path";
 
 function num(value: string | undefined, fallback: number): number {
   const parsed = value ? Number(value) : NaN;
@@ -8,6 +9,7 @@ function num(value: string | undefined, fallback: number): number {
 export const config = {
   port: num(process.env.PORT, 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? "*",
+  samplesDir: process.env.SAMPLES_DIR ?? path.resolve(process.cwd(), "..", "samples"),
   maxUploadBytes: num(process.env.MAX_UPLOAD_MB, 20) * 1024 * 1024,
   renderScale: num(process.env.RENDER_SCALE, 2),
   previewMaxWidth: num(process.env.PREVIEW_MAX_WIDTH, 1000),

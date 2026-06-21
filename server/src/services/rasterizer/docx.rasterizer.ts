@@ -1,4 +1,4 @@
-import { createCanvas, loadImage, type SKRSContext2D } from "@napi-rs/canvas";
+import { createCanvas, loadImage, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { parse, HTMLElement } from "node-html-parser";
@@ -240,7 +240,7 @@ function drawFooter(
   ctx.fillText(text, Math.max(margin, (width - textWidth) / 2), y);
 }
 
-function startPage(canvas: ReturnType<typeof createCanvas>, width: number, height: number): SKRSContext2D {
+function startPage(canvas: Canvas, width: number, height: number): SKRSContext2D {
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
@@ -249,7 +249,7 @@ function startPage(canvas: ReturnType<typeof createCanvas>, width: number, heigh
 }
 
 function finishPage(
-  canvas: ReturnType<typeof createCanvas>,
+  canvas: Canvas,
   index: number,
   width: number,
   height: number,
