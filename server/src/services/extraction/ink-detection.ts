@@ -90,11 +90,13 @@ export function connectedComponents(
       const idx = stack.pop() as number;
       const x = idx % width;
       const y = (idx - x) / width;
-      if (inkMask[idx]) pixels += 1;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
+      if (inkMask[idx]) {
+        pixels += 1;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
 
       if (x > 0 && mask[idx - 1] && labels[idx - 1] === 0) {
         labels[idx - 1] = label;
