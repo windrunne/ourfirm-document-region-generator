@@ -3,6 +3,8 @@
 Upload a document (PDF or Word `.docx`) and extract three regions — **letterhead**, **footer**, and **signature** — each returned as a downloadable **PNG or JPEG**.
 
 The project is a TypeScript monorepo: an Express API that rasterizes and analyses documents, and a React + Vite + Tailwind front end for upload, preview, and download.
+<img width="1247" height="836" alt="image" src="https://github.com/user-attachments/assets/c7161b09-f2d1-4570-b872-ae37d2ab1348" />
+<img width="1235" height="807" alt="image" src="https://github.com/user-attachments/assets/1c85b04f-5629-4c72-bd4b-3910c9dac638" />
 
 ---
 
