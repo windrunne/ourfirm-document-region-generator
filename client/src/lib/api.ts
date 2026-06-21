@@ -5,7 +5,7 @@ import type {
   StrategyDescriptor,
 } from "../types/api";
 
-const BASE = import.meta.env.VITE_API_BASE ?? "/api";
+const BASE = (import.meta.env.VITE_API_BASE ?? "/api").replace(/\/+$/, "");
 
 export class ApiRequestError extends Error {
   readonly code: string;

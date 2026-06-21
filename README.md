@@ -200,6 +200,22 @@ npm test
 
 ---
 
+## Deployment
+
+**Single container (simplest).** `docker compose up --build` serves the UI and API together on one origin, so no API URL is needed — the frontend's default `/api` just works.
+
+**Split deploy (frontend and backend on different hosts).** Two settings connect them:
+
+- **Frontend** — set the backend URL at *build time* (Vite inlines it). See [`client/.env.example`](client/.env.example):
+  ```bash
+  VITE_API_BASE=https://your-backend.example.com/api
+  npm run build --workspace client
+  ```
+- **Backend** — allow the frontend origin via CORS:
+  ```bash
+  CORS_ORIGIN=https://your-frontend.example.com
+  ```
+
 ## Configuration
 
 All variables are optional; see [`.env.example`](.env.example).
@@ -212,3 +228,5 @@ All variables are optional; see [`.env.example`](.env.example).
 | `OPENAI_API_KEY` | — | Enables the LLM Vision engine. |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Vision model for the LLM engine. |
 | `OCR_SPACE_API_KEY` | `helloworld` | Hosted-vision key (public free key by default). |
+| `CORS_ORIGIN` | `*` | Allowed frontend origin (set to your UI URL for split deploys). |
+| `VITE_API_BASE` | `/api` | **Frontend, build-time:** backend API base URL for split deploys. |
