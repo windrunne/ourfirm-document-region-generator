@@ -10,7 +10,8 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "samples": "tsx scripts/generate-samples.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.65",

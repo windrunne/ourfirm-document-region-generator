@@ -10,6 +10,7 @@ export const config = {
   port: num(process.env.PORT, 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? "*",
   samplesDir: process.env.SAMPLES_DIR ?? path.resolve(process.cwd(), "..", "samples"),
+  clientDist: process.env.CLIENT_DIST ?? "",
   maxUploadBytes: num(process.env.MAX_UPLOAD_MB, 20) * 1024 * 1024,
   renderScale: num(process.env.RENDER_SCALE, 2),
   previewMaxWidth: num(process.env.PREVIEW_MAX_WIDTH, 1000),

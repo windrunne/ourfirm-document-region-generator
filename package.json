@@ -14,7 +14,8 @@
     "build": "npm run build --workspace server && npm run build --workspace client",
     "start": "npm run start --workspace server",
     "test": "npm run test --workspace server && npm run test --workspace client",
-    "lint": "npm run lint --workspaces --if-present"
+    "lint": "npm run lint --workspaces --if-present",
+    "samples": "npm run samples --workspace server"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
